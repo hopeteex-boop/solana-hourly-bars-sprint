@@ -95,7 +95,10 @@ class Bot:
         if len(closes) < 2:
             return None
         n = min(bars, len(closes) - 1)
-        return closes[-1] / closes[-1 - n] - 1.0
+        base = closes[-1 - n]
+        if base <= 0 or closes[-1] <= 0:
+            return None          # missing/bad bar: no signal, never divide by 0
+        return closes[-1] / base - 1.0
 
     def index_return(self, bars=12):
         vals = [self.trailing_return(s, bars) for s in self.symbols]
@@ -119,10 +122,15 @@ class Bot:
     def buys_toward(self, target):
         """Buy orders moving each symbol in target {symbol: weight} up to weight."""
         orders = []
+        if self.equity <= 0 or self.cash <= 0:
+            return orders        # nothing sane to size against / spend
         cash_left = self.cash
         for symbol in self.symbols:
             if symbol not in target or len(orders) >= self.max_orders:
                 continue
+            bar = self.latest.get(symbol)
+            if bar is None or int(bar["c"]) <= 0:
+                continue         # no valid price yet: don't buy blind
             want = int(target[symbol] * self.equity) - self.value(symbol)
             notional = min(want, self.weight_room(symbol), cash_left)
             if notional >= self.min_notional:
